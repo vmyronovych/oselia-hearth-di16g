@@ -8,7 +8,9 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntry
+from homeassistant.helpers.typing import ConfigType
 
+from . import frontend, websocket
 from .client import OseliaClient
 from .const import (
     CONF_BASE_TOPIC,
@@ -23,6 +25,17 @@ from .const import (
 )
 
 type OseliaConfigEntry = ConfigEntry[OseliaClient]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """One-time global wiring: the dashboard-strategy JS + its WS command.
+
+    Independent of any config entry so the `custom:oselia` strategy resolves even before
+    a broker is added (it then renders the friendly "no gateways yet" placeholder).
+    """
+    await frontend.async_register(hass)
+    websocket.async_register(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: OseliaConfigEntry) -> bool:

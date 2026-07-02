@@ -24,8 +24,14 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Syntax check (release gate)
-        run: python -m py_compile custom_components/oselia/*.py
+      - name: Test + syntax check (release gate)
+        # Fail the release before anything ships if the tagged tree doesn't compile or
+        # the tests don't pass. Mirrors the `tests` job in validate.yml, but pinned to the
+        # exact tag ref being released.
+        run: |
+          python -m py_compile custom_components/oselia/*.py
+          pip install pytest
+          python -m pytest tests/ -q
 
       - name: Stamp version + build oselia.zip
         env:

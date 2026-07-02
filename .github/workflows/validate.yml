@@ -1,8 +1,9 @@
 name: Validate
 
 # HA-recommended validation for a HACS custom integration: hassfest (manifest +
-# integration schema) and the HACS action (repository structure / hacs.json / brands).
-# Runs on every push + PR, and daily so upstream hassfest/HACS changes surface early.
+# integration schema), the HACS action (repository structure / hacs.json / brands),
+# and the unit tests. Runs on every push + PR, and daily so upstream hassfest/HACS
+# changes surface early. A green run here is what "land on main" in RELEASING.md relies on.
 on:
   push:
     branches: [main]
@@ -27,3 +28,15 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
+
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # tests/ is pure stdlib (no Home Assistant / paho at import time), so pytest is all we need.
+      - run: pip install pytest
+      - run: python -m pytest tests/ -q

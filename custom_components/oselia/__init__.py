@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntry
 from homeassistant.helpers.typing import ConfigType
 
-from . import frontend, websocket
+from . import bindings_ws, frontend, websocket
 from .client import OseliaClient
 from .const import (
     CONF_BASE_TOPIC,
@@ -35,6 +35,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """
     await frontend.async_register(hass)
     await websocket.async_register(hass)
+    await bindings_ws.async_register(hass)
     return True
 
 

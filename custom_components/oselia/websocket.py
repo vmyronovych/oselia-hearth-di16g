@@ -20,6 +20,9 @@ from homeassistant.helpers import entity_registry as er
 from . import dashboard
 from .const import DOMAIN, PINS_PER_CHIP
 
+# hass.data[DOMAIN] key for the logo data URI, read once off-loop at setup.
+_LOGO_KEY = "dashboard_logo"
+
 # spec-key -> (entity domain, unique-id suffix after `hearth_<id>`)
 _PER_GATEWAY = {
     "diagnostics": ("sensor", "diagnostics"),
@@ -109,10 +112,15 @@ def _collect_specs(hass: HomeAssistant):
 @callback
 def ws_dashboard_config(hass, connection, msg):
     specs = _collect_specs(hass)
-    config = dashboard.build_dashboard(specs, dashboard.logo_data_uri())
+    logo_uri = hass.data.get(DOMAIN, {}).get(_LOGO_KEY)
+    config = dashboard.build_dashboard(specs, logo_uri)
     connection.send_result(msg["id"], config)
 
 
-@callback
-def async_register(hass: HomeAssistant) -> None:
+async def async_register(hass: HomeAssistant) -> None:
+    # Read + base64-encode the logo once, off the event loop, so the per-request
+    # callback never does blocking file I/O.
+    hass.data.setdefault(DOMAIN, {})[_LOGO_KEY] = await hass.async_add_executor_job(
+        dashboard.logo_data_uri
+    )
     websocket_api.async_register_command(hass, ws_dashboard_config)

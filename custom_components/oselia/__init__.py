@@ -34,7 +34,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     a broker is added (it then renders the friendly "no gateways yet" placeholder).
     """
     await frontend.async_register(hass)
-    websocket.async_register(hass)
+    await websocket.async_register(hass)
     return True
 
 

@@ -3,7 +3,7 @@
   "name": "OSELIA Hearth",
   "codeowners": ["@vmyronovych"],
   "config_flow": true,
-  "dependencies": ["http", "frontend"],
+  "dependencies": ["http", "frontend", "lovelace"],
   "dhcp": [
     { "hostname": "hearth-*" },
     { "registered_devices": true }

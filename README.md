@@ -97,6 +97,12 @@ when you add a board or a second gateway.
 > restart, then reload the page); the second means it's loaded but no gateway has reported
 > to the broker yet — it fills in on its own once one does.
 
+> **Full-page reload fails with *"Timeout waiting for strategy element …"*?** The
+> integration auto-registers its dashboard JS as a Lovelace resource so this works out of
+> the box. If auto-registration didn't run (custom Lovelace setups, YAML-mode resources),
+> add it manually: **Settings → Dashboards → ⋮ → Resources → Add**, URL
+> `/oselia_static/oselia-dashboard-strategy.js`, type **JavaScript Module**.
+
 **What you get**
 
 - **One tab per gateway** (and, for 2+ gateways, a **Site overview** tab first with each

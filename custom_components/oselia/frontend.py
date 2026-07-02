@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 import os
 
+from homeassistant.components import panel_custom
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
@@ -33,6 +34,8 @@ _LOGGER = logging.getLogger(__name__)
 
 _URL_BASE = "/oselia_static"
 _STRATEGY_FILE = "oselia-dashboard-strategy.js"
+_PANEL_FILE = "oselia-config-panel.js"
+_PANEL_URL_PATH = "oselia-config"  # sidebar route: /oselia-config
 
 
 async def async_register(hass: HomeAssistant) -> None:
@@ -49,6 +52,8 @@ async def async_register(hass: HomeAssistant) -> None:
     url = f"{_URL_BASE}/{_STRATEGY_FILE}?v={integration.version}"
     add_extra_js_url(hass, url)
 
+    await _register_config_panel(hass, integration.version)
+
     async def _register_resource(hass: HomeAssistant) -> None:
         try:
             await _async_register_lovelace_resource(hass, url)
@@ -62,6 +67,30 @@ async def async_register(hass: HomeAssistant) -> None:
 
     # Defer until Lovelace has loaded its resources (fires immediately if HA is already up).
     async_at_started(hass, _register_resource)
+
+
+async def _register_config_panel(hass: HomeAssistant, version: str) -> None:
+    """Register the OSELIA config panel as a sidebar page (admin-only).
+
+    Idempotent: `panel_custom.async_register_panel` raises if the path is already taken,
+    so on an integration reload of a running HA we skip re-registration. The `?v=` busts
+    the module cache on upgrade, like the dashboard strategy.
+    """
+    if _PANEL_URL_PATH in hass.data.get("frontend_panels", {}):
+        return
+    try:
+        await panel_custom.async_register_panel(
+            hass,
+            frontend_url_path=_PANEL_URL_PATH,
+            webcomponent_name="oselia-config-panel",
+            module_url=f"{_URL_BASE}/{_PANEL_FILE}?v={version}",
+            sidebar_title="OSELIA Config",
+            sidebar_icon="mdi:tune-variant",
+            require_admin=True,
+            embed_iframe=False,
+        )
+    except ValueError:  # already registered (race on concurrent setup) -- fine
+        _LOGGER.debug("OSELIA config panel already registered")
 
 
 def _storage_resource_collection(hass: HomeAssistant):

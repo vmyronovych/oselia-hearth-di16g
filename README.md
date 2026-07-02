@@ -70,6 +70,57 @@ add the integration as above.
 - The firmware **wire format is unchanged**; the integration owns the entities instead of
   firmware-published MQTT discovery.
 
+## Dashboard
+
+The integration ships a **built-in Lovelace dashboard** for your gateways. It's a *dynamic
+strategy*: it regenerates from the live devices every time it loads, so it always reflects
+the current units and their board counts — nothing to keep in sync, nothing to paste again
+when you add a board or a second gateway.
+
+**Add it once (≈4 clicks):**
+
+1. **Settings → Dashboards → Add dashboard → New dashboard from scratch.** Give it a title
+   (e.g. *OSELIA*) and an icon, then **Create**.
+2. Open the new dashboard, then **⋮ (top-right) → Edit dashboard → ⋮ → Raw configuration
+   editor**.
+3. Replace the contents with exactly:
+
+   ```yaml
+   strategy:
+     type: custom:oselia
+   ```
+
+4. **Save.** Done — the dashboard now builds itself from your gateways.
+
+> If you see *"OSELIA dashboard unavailable"* or a *"No OSELIA gateways discovered yet"*
+> placeholder: the first means the integration isn't loaded yet (finish the install +
+> restart, then reload the page); the second means it's loaded but no gateway has reported
+> to the broker yet — it fills in on its own once one does.
+
+> **Full-page reload fails with *"Timeout waiting for strategy element …"*?** The
+> integration auto-registers its dashboard JS as a Lovelace resource so this works out of
+> the box. If auto-registration didn't run (custom Lovelace setups, YAML-mode resources),
+> add it manually: **Settings → Dashboards → ⋮ → Resources → Add**, URL
+> `/oselia_static/oselia-dashboard-strategy.js`, type **JavaScript Module**.
+
+**What you get**
+
+- **One tab per gateway** (and, for 2+ gateways, a **Site overview** tab first with each
+  unit's Health / Firmware / Ethernet at a glance).
+- Each gateway tab is phone-friendly. On desktop the top row is **Status** (health,
+  firmware/OTA, connectivity, last input) · **Controls & configuration** (restart, identify,
+  gesture timings, log level) · **Diagnostics** (the detailed counters + per-board MCP
+  health), with **Activity** (a logbook of wall-switch gestures *and* faults) as a
+  full-width row beneath. On mobile they stack in that same order (Activity last).
+  (The full-width Activity row needs **Home Assistant ≥ 2024.9**, when sections gained
+  multi-column spanning; on older versions it simply falls back to a normal-width column.)
+- It deliberately does **not** list every individual input as a tile — the inputs are for
+  automations (Device → Trigger); their *activity* lives in the logbook.
+
+The dashboard is generated server-side by the integration (a `custom:oselia` strategy
+whose JS is shipped and loaded by the integration itself — no HACS frontend resource to add
+by hand).
+
 ## Entities per gateway
 
 - **Events** — one `event` per wall-switch input (`single`/`double`/`long`).

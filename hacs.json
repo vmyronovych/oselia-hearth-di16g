@@ -1,6 +1,6 @@
 {
   "name": "OSELIA Hearth (DI16-G)",
-  "homeassistant": "2024.6.0",
+  "homeassistant": "2024.7.0",
   "render_readme": true,
   "zip_release": true,
   "filename": "oselia.zip"

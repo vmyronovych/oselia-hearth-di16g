@@ -13,5 +13,5 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/vmyronovych/oselia-hearth-di16g-ha/issues",
   "requirements": ["paho-mqtt>=1.6.1"],
-  "version": "0.3.2"
+  "version": "0.3.3"
 }

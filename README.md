@@ -121,6 +121,23 @@ The dashboard is generated server-side by the integration (a `custom:oselia` str
 whose JS is shipped and loaded by the integration itself — no HACS frontend resource to add
 by hand).
 
+## Config panel — buttons → lights & shutters
+
+The integration adds an admin-only **OSELIA Config** page to the sidebar for mapping
+wall-switch gestures to lights and roller shutters, without hand-writing automations. Each
+mapping is a **binding** — *(input + gesture) → (target + action)* — that the panel turns
+into an ordinary, editor-visible automation (built on the shipped contract blueprints), so
+you can always open one in the automation editor or **Take control** to customise it.
+
+- **Learn a button** — toggle *Listen for presses*, walk to a switch and press it; the panel
+  catches the gesture and offers to drop it into the form.
+- **Bind** — pick the input, gesture, a target light (relay `switch`) or `cover`, and the
+  action; save. The automation is created for you.
+- Convention: **tap = light, hold/double = shutter**, so one button drives both.
+
+Bindings live in the integration's own storage and are the source of truth; the generated
+automations are a faithful mirror (each id-tagged `oselia_bind_<id>`).
+
 ## Entities per gateway
 
 - **Events** — one `event` per wall-switch input (`single`/`double`/`long`).

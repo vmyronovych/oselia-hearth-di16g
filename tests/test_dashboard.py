@@ -102,7 +102,15 @@ def test_logo_on_single_view_but_not_per_gateway_when_overview_exists():
 def test_view_sections_in_order():
     view = dashboard.build_view(_gw())
     titles = [s["cards"][0]["heading"] for s in view["sections"]]
-    assert titles == ["Status", "Activity", "Controls & configuration", "Diagnostics"]
+    assert titles == ["Status", "Controls & configuration", "Diagnostics", "Activity"]
+
+
+def test_activity_is_full_width_last_row():
+    view = dashboard.build_view(_gw(boards=2))
+    activity = view["sections"][-1]
+    assert activity["cards"][0]["heading"] == "Activity"
+    # Spans the whole row, beneath the three top columns.
+    assert activity["column_span"] == view["max_columns"]
 
 
 def test_activity_logbook_includes_all_inputs_and_fault():
@@ -115,7 +123,8 @@ def test_activity_logbook_includes_all_inputs_and_fault():
 
 def test_diagnostics_has_per_board_mcp_but_no_input_tiles():
     view = dashboard.build_view(_gw(boards=2))
-    diag = view["sections"][-1]
+    diag = next(s for s in view["sections"]
+                if s["cards"][0].get("heading") == "Diagnostics")
     labels = [c.get("name", "") for c in diag["cards"] if c["type"] == "tile"]
     assert "Board 1 · MCP chip" in labels
     assert "Board 2 · MCP last error" in labels

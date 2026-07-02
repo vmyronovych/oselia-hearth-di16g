@@ -101,10 +101,11 @@ when you add a board or a second gateway.
 
 - **One tab per gateway** (and, for 2+ gateways, a **Site overview** tab first with each
   unit's Health / Firmware / Ethernet at a glance).
-- Each gateway tab is phone-friendly, top → bottom: **Status** (health, firmware/OTA,
-  connectivity, last input), **Activity** (a logbook of wall-switch gestures *and* faults),
-  **Controls & configuration** (restart, identify, gesture timings, log level), and
-  **Diagnostics** (the detailed counters + per-board MCP health) at the bottom.
+- Each gateway tab is phone-friendly. On desktop the top row is **Status** (health,
+  firmware/OTA, connectivity, last input) · **Controls & configuration** (restart, identify,
+  gesture timings, log level) · **Diagnostics** (the detailed counters + per-board MCP
+  health), with **Activity** (a logbook of wall-switch gestures *and* faults) as a
+  full-width row beneath. On mobile they stack in that same order (Activity last).
 - It deliberately does **not** list every individual input as a tile — the inputs are for
   automations (Device → Trigger); their *activity* lives in the logbook.
 

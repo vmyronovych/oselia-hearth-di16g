@@ -21,6 +21,10 @@ from dataclasses import dataclass, field
 
 TITLE = "OSELIA Hearth"
 
+# Desktop columns for a Sections view. A section with column_span == this spans a full
+# row (clamped down to the available column count on narrower/mobile widths).
+_MAX_COLUMNS = 3
+
 _LOGO_SVG = os.path.join(os.path.dirname(__file__), "hearth_logo.svg")
 
 # Diagnostic sensors for the (bottom) Diagnostics section: (spec-key, label).
@@ -148,7 +152,8 @@ def _activity_section(gw: GatewaySpec):
         entities.append(fault)
     if not entities:
         return None
-    return {"type": "grid", "cards": [
+    # Full-width row of its own, below the Status/Controls/Diagnostics columns.
+    return {"type": "grid", "column_span": _MAX_COLUMNS, "cards": [
         _heading("Activity", "mdi:history"),
         {"type": "logbook", "entities": entities, "hours_to_show": 72},
     ]}
@@ -185,15 +190,20 @@ def _diagnostics_section(gw: GatewaySpec):
 
 
 def build_view(gw: GatewaySpec, logo_uri=None):
-    """One Sections view for a single gateway."""
-    sections = [_status_section(gw, logo_uri)]
+    """One Sections view for a single gateway.
+
+    Desktop: Status | Controls & configuration | Diagnostics across the top row, then
+    Activity as a full-width row beneath. Mobile: those four stacked in that order.
+    """
+    sections = [_status_section(gw, logo_uri),
+                _controls_section(gw),
+                _diagnostics_section(gw)]
     activity = _activity_section(gw)
     if activity:
         sections.append(activity)
-    sections.append(_controls_section(gw))
-    sections.append(_diagnostics_section(gw))
     return {"type": "sections", "title": gw.title, "path": gw.path,
-            "icon": "mdi:home-lightning-bolt", "max_columns": 3, "sections": sections}
+            "icon": "mdi:home-lightning-bolt", "max_columns": _MAX_COLUMNS,
+            "sections": sections}
 
 
 def build_overview_view(specs, logo_uri=None):
@@ -210,7 +220,7 @@ def build_overview_view(specs, logo_uri=None):
             _tile(gw.eid("ethernet"), "Ethernet"),
         )
     return {"type": "sections", "title": "Overview", "path": "overview",
-            "icon": "mdi:view-dashboard", "max_columns": 3,
+            "icon": "mdi:view-dashboard", "max_columns": _MAX_COLUMNS,
             "sections": [{"type": "grid", "cards": cards}]}
 
 

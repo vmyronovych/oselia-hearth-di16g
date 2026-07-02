@@ -34,8 +34,13 @@ _STRATEGY_FILE = "oselia-dashboard-strategy.js"
 
 async def async_register(hass: HomeAssistant) -> None:
     www_dir = os.path.join(os.path.dirname(__file__), "www")
+    # Cache hard: the module is requested with a `?v={version}` query (below), so the
+    # browser reuses the cached copy until an integration upgrade busts it. Serving it
+    # `no-cache` re-fetches on every load, which loses the strategy's 5 s element-
+    # registration race in the iOS companion app (radio waking at cold launch) — the
+    # dashboard then times out "almost always". A cached module registers instantly.
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(_URL_BASE, www_dir, cache_headers=False)]
+        [StaticPathConfig(_URL_BASE, www_dir, cache_headers=True)]
     )
     integration = await async_get_integration(hass, DOMAIN)
     url = f"{_URL_BASE}/{_STRATEGY_FILE}?v={integration.version}"

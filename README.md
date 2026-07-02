@@ -112,6 +112,8 @@ when you add a board or a second gateway.
   gesture timings, log level) · **Diagnostics** (the detailed counters + per-board MCP
   health), with **Activity** (a logbook of wall-switch gestures *and* faults) as a
   full-width row beneath. On mobile they stack in that same order (Activity last).
+  (The full-width Activity row needs **Home Assistant ≥ 2024.9**, when sections gained
+  multi-column spanning; on older versions it simply falls back to a normal-width column.)
 - It deliberately does **not** list every individual input as a tile — the inputs are for
   automations (Device → Trigger); their *activity* lives in the logbook.
 

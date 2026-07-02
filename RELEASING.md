@@ -45,18 +45,19 @@ If a change is user-visible, also add the bilingual rollout note (see the
 
 ## What `manifest.json`'s version means
 
-`custom_components/oselia/manifest.json` currently reads `"version": "0.3.0"`, which is
-**ahead** of the latest release (`v0.2.2`). That is intentional and worth understanding:
+`custom_components/oselia/manifest.json` is normally kept **one step ahead** of the latest
+GitHub Release. That is intentional and worth understanding:
 
 - The **git tag is the single source of version truth.** The `release` workflow stamps the
   tag (minus the `v`) into `manifest.json` *inside the built zip*, so **what HACS installs
   always matches the tag** — the committed manifest value can never mis-ship.
 - The committed value is therefore just a **dev default = the next version you're working
-  toward.** `0.3.0` means "the next release is expected to be `v0.3.0`."
+  toward** (a committed `0.4.0` means "the next release is expected to be `v0.4.0`").
 - **Convention:** right after you cut `vX.Y.Z`, bump the committed manifest to the *next*
   anticipated version and commit it. Keeping it one step ahead of the latest release is how
-  you tell at a glance "we've shipped 0.2.2, next up is 0.3.0." You do **not** need to edit
-  the manifest to release — only to keep this signpost honest.
+  you tell at a glance which version is next (shipped `vX.Y.Z` → the manifest already reads
+  the version after it). You do **not** need to edit the manifest to release — only to keep
+  this signpost honest.
 
 ---
 

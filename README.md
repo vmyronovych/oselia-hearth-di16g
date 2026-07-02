@@ -99,7 +99,7 @@ when you add a board or a second gateway.
 
 > **Full-page reload fails with *"Timeout waiting for strategy element …"*?** The
 > integration auto-registers its dashboard JS as a Lovelace resource so this works out of
-> the box. If auto-registration didn't run (custom Lovelace setups, YAML-mode resources),
+> the box. If auto-registration didn't run (YAML-mode resources, which are user-managed),
 > add it manually: **Settings → Dashboards → ⋮ → Resources → Add**, URL
 > `/oselia_static/oselia-dashboard-strategy.js`, type **JavaScript Module**.
 

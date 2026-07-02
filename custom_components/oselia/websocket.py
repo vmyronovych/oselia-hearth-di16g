@@ -52,21 +52,30 @@ _PER_GATEWAY = {
 
 
 @callback
-def _resolve(ent_reg, domain, unique_id):
-    return ent_reg.async_get_entity_id(domain, DOMAIN, unique_id)
+def _resolve(hass, ent_reg, domain, unique_id):
+    """Entity id for our unique id, but only if it currently has a state.
+
+    `async_get_entity_id` also returns ids for *disabled* entities (e.g. the
+    disabled-by-default "Free memory" sensor) and stale registry entries; those have no
+    state and would render as an "Entity not found" tile. Skipping stateless ids keeps
+    the dashboard to entities that actually resolve."""
+    eid = ent_reg.async_get_entity_id(domain, DOMAIN, unique_id)
+    if eid is None or hass.states.get(eid) is None:
+        return None
+    return eid
 
 
 @callback
-def _gateway_spec(ent_reg, dev_reg, entry_id, device_id, boards_total):
+def _gateway_spec(hass, ent_reg, dev_reg, entry_id, device_id, boards_total):
     gid = device_id
     prefix = "hearth_%s" % gid
 
     entities = {
-        key: _resolve(ent_reg, edomain, "%s_%s" % (prefix, suffix))
+        key: _resolve(hass, ent_reg, edomain, "%s_%s" % (prefix, suffix))
         for key, (edomain, suffix) in _PER_GATEWAY.items()
     }
     # Broker connection is per config entry, not per gateway.
-    entities["broker"] = _resolve(ent_reg, "binary_sensor",
+    entities["broker"] = _resolve(hass, ent_reg, "binary_sensor",
                                   "oselia_broker_%s" % entry_id)
 
     boards = max(int(boards_total or 0), 1)
@@ -74,10 +83,10 @@ def _gateway_spec(ent_reg, dev_reg, entry_id, device_id, boards_total):
     for b in range(1, boards + 1):
         board_specs.append(dashboard.BoardSpec(
             board=b,
-            mcp=_resolve(ent_reg, "binary_sensor", "%s_board%d_mcp" % (prefix, b)),
-            mcp_error=_resolve(ent_reg, "sensor",
+            mcp=_resolve(hass, ent_reg, "binary_sensor", "%s_board%d_mcp" % (prefix, b)),
+            mcp_error=_resolve(hass, ent_reg, "sensor",
                                "%s_board%d_mcp_error" % (prefix, b)),
-            inputs=[_resolve(ent_reg, "event",
+            inputs=[_resolve(hass, ent_reg, "event",
                              "%s_b%d_in%d_event" % (prefix, b, pin))
                     for pin in range(1, PINS_PER_CHIP + 1)],
         ))
@@ -103,7 +112,7 @@ def _collect_specs(hass: HomeAssistant):
         if not gateways:
             continue
         for device_id, gw in gateways.items():
-            specs.append(_gateway_spec(ent_reg, dev_reg, entry.entry_id,
+            specs.append(_gateway_spec(hass, ent_reg, dev_reg, entry.entry_id,
                                        device_id, gw.boards_total))
     return specs
 

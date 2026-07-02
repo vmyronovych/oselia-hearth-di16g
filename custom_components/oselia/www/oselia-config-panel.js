@@ -63,9 +63,143 @@ class OseliaConfigPanel extends HTMLElement {
       const res = await this._hass.callWS({ type: "oselia/bindings/list" });
       this._bindings = res.bindings || [];
       this._renderBindings();
+      this._loadStatus();
     } catch (err) {
       this._toast(`Could not load bindings: ${err.message || err}`, true);
     }
+  }
+
+  // ---- lifecycle mirror (orphan sweep + "customized" detection) ----
+  async _gatherPresent() {
+    // Every oselia_bind_* automation currently on disk, with its full config (so the
+    // server can tell "in sync" from "customized"). Configs come from HA's config API.
+    const ids = Object.values(this._hass.states)
+      .filter(
+        (s) =>
+          s.entity_id.startsWith("automation.") &&
+          s.attributes.id &&
+          String(s.attributes.id).startsWith("oselia_bind_")
+      )
+      .map((s) => String(s.attributes.id));
+    const present = [];
+    for (const id of ids) {
+      let config = null;
+      try {
+        config = await this._hass.callApi("GET", `config/automation/config/${id}`);
+      } catch (_e) {
+        /* unreadable -> treated as present-but-unmatched */
+      }
+      present.push({ id, config });
+    }
+    return present;
+  }
+
+  async _loadStatus() {
+    const slot = this.shadowRoot.getElementById("status-slot");
+    if (slot) slot.innerHTML = `<p class="muted">Checking…</p>`;
+    try {
+      const present = await this._gatherPresent();
+      this._status = await this._hass.callWS({ type: "oselia/bindings/status", present });
+      this._renderStatus();
+    } catch (err) {
+      if (slot) slot.innerHTML = `<p class="muted">Status unavailable: ${err.message || err}</p>`;
+    }
+  }
+
+  _desiredConfig(autoId) {
+    const item = this._bindings.find((i) => i.automation_id === autoId);
+    return item && item.config;
+  }
+
+  _autoLabel(autoId) {
+    const item = this._bindings.find((i) => i.automation_id === autoId);
+    return (item && item.binding.name) || autoId;
+  }
+
+  async _regenerate(autoId) {
+    const cfg = this._desiredConfig(autoId);
+    if (!cfg) {
+      this._toast("No binding for that automation.", true);
+      return;
+    }
+    if (
+      this._status.customized.includes(autoId) &&
+      !confirm("This automation was edited. Regenerate and discard your changes?")
+    )
+      return;
+    try {
+      await this._hass.callApi("POST", `config/automation/config/${autoId}`, cfg);
+      this._toast("Automation written");
+      setTimeout(() => this._loadStatus(), 600);
+    } catch (err) {
+      this._toast(`Failed: ${err.message || err}`, true);
+    }
+  }
+
+  async _removeOrphan(autoId) {
+    if (!confirm(`Remove orphaned automation "${autoId}"? It has no binding.`)) return;
+    try {
+      await this._hass.callApi("DELETE", `config/automation/config/${autoId}`);
+      this._toast("Orphan removed");
+      setTimeout(() => this._loadStatus(), 400);
+    } catch (err) {
+      this._toast(`Failed: ${err.message || err}`, true);
+    }
+  }
+
+  async _syncMissing() {
+    for (const id of this._status.missing) {
+      const cfg = this._desiredConfig(id);
+      if (cfg) {
+        try {
+          await this._hass.callApi("POST", `config/automation/config/${id}`, cfg);
+        } catch (_e) {
+          /* keep going */
+        }
+      }
+    }
+    this._toast("Created missing automations");
+    setTimeout(() => this._loadStatus(), 600);
+  }
+
+  _renderStatus() {
+    const slot = this.shadowRoot.getElementById("status-slot");
+    const s = this._status;
+    const chip = (n, txt, bg) =>
+      n ? `<span class="chip" ${bg ? `style="background:${bg};color:#fff"` : ""}>${n} ${txt}</span> ` : "";
+    const section = (title, ids, label, cls, attr) =>
+      ids.length
+        ? `<div style="margin-top:12px"><strong>${title}</strong>
+             <ul style="margin:6px 0 0; padding-left:0; list-style:none">${ids
+               .map(
+                 (id) => `<li class="row" style="justify-content:space-between; border-bottom:1px solid var(--divider-color,#eee); padding:5px 0">
+                   <span class="muted">${this._autoLabel(id)}</span>
+                   <button class="${cls}" data-${attr}="${id}" style="padding:4px 10px">${label}</button></li>`
+               )
+               .join("")}</ul></div>`
+        : "";
+    slot.innerHTML = `
+      <p>${chip(s.ok.length, "in sync", "#2e7d32")}${chip(s.missing.length, "missing")}${chip(
+      s.customized.length,
+      "customized"
+    )}${chip(s.orphans.length, "orphaned", "var(--error-color,#c62828)")}${chip(
+      s.invalid.length,
+      "invalid",
+      "var(--error-color,#c62828)"
+    )}${!s.ok.length && !s.missing.length && !s.customized.length && !s.orphans.length ? '<span class="muted">Nothing to sync yet.</span>' : ""}</p>
+      ${section("Missing — binding has no automation", s.missing, "Create", "ghost", "regen")}
+      ${section("Customized — edited, kept as-is", s.customized, "Regenerate", "ghost", "regen")}
+      ${section("Orphaned — automation has no binding", s.orphans, "Remove", "danger", "orphan")}
+      ${s.missing.length > 1 ? `<button id="sync-all" style="margin-top:12px">Create all missing</button>` : ""}
+    `;
+    slot.querySelectorAll("[data-regen]").forEach((el) =>
+      el.addEventListener("click", () => this._regenerate(el.getAttribute("data-regen")))
+    );
+    slot.querySelectorAll("[data-orphan]").forEach((el) =>
+      el.addEventListener("click", () => this._removeOrphan(el.getAttribute("data-orphan")))
+    );
+    const sa = slot.querySelector("#sync-all");
+    if (sa) sa.addEventListener("click", () => this._syncMissing());
   }
 
   async _saveBinding(binding) {
@@ -210,6 +344,11 @@ class OseliaConfigPanel extends HTMLElement {
         <div id="bindings-slot"><p class="muted">Loading…</p></div>
       </div>
 
+      <div class="card">
+        <h2>Automation health <button class="ghost" id="status-refresh" style="padding:4px 10px; float:right">Refresh</button></h2>
+        <div id="status-slot"><p class="muted">Checking…</p></div>
+      </div>
+
       <div class="toast" id="toast"></div>
     `;
 
@@ -221,6 +360,7 @@ class OseliaConfigPanel extends HTMLElement {
     );
     this.shadowRoot.getElementById("f-save").addEventListener("click", () => this._onSave());
     this.shadowRoot.getElementById("f-reset").addEventListener("click", () => this._resetForm());
+    this.shadowRoot.getElementById("status-refresh").addEventListener("click", () => this._loadStatus());
   }
 
   _refreshEntityOptions() {

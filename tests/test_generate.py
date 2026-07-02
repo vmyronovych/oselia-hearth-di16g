@@ -17,6 +17,7 @@ from generate import (  # noqa: E402
     binding_id_from_automation,
     generate_automation,
     normalize,
+    reconcile,
 )
 
 SWITCH = {
@@ -131,3 +132,51 @@ def test_normalize_defaults_action_and_params():
 def test_normalize_rejects_bad_input(bad, needle):
     with pytest.raises(ValueError, match=needle):
         normalize(bad)
+
+
+# ---- reconcile (the two-way mirror) ----
+def _present(binding):
+    """The automation config a freshly-generated binding would appear as on disk."""
+    return {"id": automation_id(binding["id"]), "config": generate_automation(binding)}
+
+
+def test_reconcile_ok_when_present_matches():
+    r = reconcile([SWITCH], [_present(SWITCH)])
+    assert r == {"ok": ["oselia_bind_u1"], "missing": [], "customized": [],
+                 "orphans": [], "invalid": []}
+
+
+def test_reconcile_missing_when_no_automation():
+    r = reconcile([SWITCH], [])
+    assert r["missing"] == ["oselia_bind_u1"] and r["ok"] == []
+
+
+def test_reconcile_orphan_when_binding_gone():
+    r = reconcile([], [_present(SWITCH)])
+    assert r["orphans"] == ["oselia_bind_u1"]
+
+
+def test_reconcile_customized_when_inputs_edited():
+    p = _present(SWITCH)
+    p["config"]["use_blueprint"]["input"]["relay_action"] = "turn_on"  # user edit
+    r = reconcile([SWITCH], [p])
+    assert r["customized"] == ["oselia_bind_u1"] and r["ok"] == []
+
+
+def test_reconcile_customized_when_take_control_expands_blueprint():
+    # "Take control" removes use_blueprint entirely -> treated as customized, never clobbered.
+    p = {"id": "oselia_bind_u1", "config": {"id": "oselia_bind_u1", "alias": "x",
+         "trigger": [], "action": []}}
+    assert reconcile([SWITCH], [p])["customized"] == ["oselia_bind_u1"]
+
+
+def test_reconcile_alias_rename_is_not_customized():
+    p = _present(SWITCH)
+    p["config"]["alias"] = "My renamed automation"  # cosmetic only
+    assert reconcile([SWITCH], [p])["ok"] == ["oselia_bind_u1"]
+
+
+def test_reconcile_invalid_binding_reported_not_missing():
+    bad = {**SWITCH, "id": "bad1", "target_entity": "light.nope"}
+    r = reconcile([bad], [])
+    assert r["invalid"] == ["bad1"] and r["missing"] == []

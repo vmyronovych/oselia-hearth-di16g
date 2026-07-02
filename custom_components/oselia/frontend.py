@@ -2,17 +2,18 @@
 
 The module is served from a static path and loaded two ways:
 
-1. As a **Lovelace resource** (storage mode) — this is what makes a *cold browser
-   reload* of a strategy dashboard work: the panel loads its resources before resolving
-   the `custom:oselia` strategy, so the element is registered in time. `add_extra_js_url`
-   alone races on cold reload (the panel gives up after 5 s waiting for the element).
-2. Via `frontend.add_extra_js_url` — belt-and-suspenders for in-app navigation and any
-   non-storage setup. The JS guards its own `customElements.define`, so loading it twice
-   (same URL is deduped by the browser anyway) is harmless.
+1. Via `frontend.add_extra_js_url` — loaded on frontend boot, so the custom element is
+   defined for in-app navigation and warm reloads. This is the path that actually carries
+   the current `?v=` on every start.
+2. As a **Lovelace resource** (storage mode) — this is what makes a *cold full-page reload*
+   of a strategy dashboard work: the panel loads its resources before resolving the
+   `custom:oselia` strategy, so the element is registered in time. `add_extra_js_url` alone
+   is not awaited by strategy resolution, so it can race on a cold reload.
 
-Resource registration is best-effort: it touches Lovelace's internal collection, so any
-failure is logged and swallowed rather than blocking setup — the manual fallback is
-documented in the README.
+Resource registration is deferred to `async_at_started` (so Lovelace's resource collection
+is loaded before we touch it, and so it runs immediately on an integration reload of an
+already-running HA) and is best-effort: any failure is logged and swallowed rather than
+blocking setup — the manual fallback is documented in the README.
 """
 from __future__ import annotations
 
@@ -22,9 +23,11 @@ import os
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.start import async_at_started
 from homeassistant.loader import async_get_integration
 
 from .const import DOMAIN
+from .resource_plan import plan_resource_ops
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,33 +48,71 @@ async def async_register(hass: HomeAssistant) -> None:
     integration = await async_get_integration(hass, DOMAIN)
     url = f"{_URL_BASE}/{_STRATEGY_FILE}?v={integration.version}"
     add_extra_js_url(hass, url)
-    try:
-        await _async_register_lovelace_resource(hass, url)
-    except Exception:  # noqa: BLE001 - never let resource registration block setup
-        _LOGGER.warning(
-            "Could not auto-register the OSELIA dashboard resource; if the dashboard "
-            "fails to load on a full page reload, add %s as a JavaScript-module resource "
-            "manually (Settings -> Dashboards -> Resources).", url, exc_info=True
-        )
+
+    async def _register_resource(hass: HomeAssistant) -> None:
+        try:
+            await _async_register_lovelace_resource(hass, url)
+        except Exception:  # noqa: BLE001 - never let resource bookkeeping block anything
+            _LOGGER.warning(
+                "Could not auto-register the OSELIA dashboard resource; if a full page "
+                "reload fails with a strategy timeout, add %s as a JavaScript-module "
+                "resource manually (Settings -> Dashboards -> Resources).", url,
+                exc_info=True,
+            )
+
+    # Defer until Lovelace has loaded its resources (fires immediately if HA is already up).
+    async_at_started(hass, _register_resource)
+
+
+def _storage_resource_collection(hass: HomeAssistant):
+    """The Lovelace *storage-mode* resource collection, or None.
+
+    Returns None for YAML-mode resources (user-managed) or if Lovelace isn't ready. Storage
+    mode is confirmed both by the mode string and by duck-typing the collection (storage
+    collections expose CRUD; YAML ones don't), because the mode attribute's *name* has
+    drifted across HA versions: `hass.data["lovelace"]` was a dict with `["mode"]`, then a
+    `LovelaceData` dataclass with `.mode` (2024.8+), and `.resource_mode` on newer builds —
+    the previous `getattr(..., "resource_mode")` check silently matched none of the shipping
+    shapes, so this path never actually ran.
+    """
+    lovelace = hass.data.get("lovelace")
+    if lovelace is None:
+        return None
+    if isinstance(lovelace, dict):
+        resources = lovelace.get("resources")
+        mode = lovelace.get("mode")
+    else:
+        resources = getattr(lovelace, "resources", None)
+        mode = getattr(lovelace, "mode", None) or getattr(lovelace, "resource_mode", None)
+    # Storage-mode collections support create/update/delete; YAML-mode ones don't.
+    if resources is None or not hasattr(resources, "async_create_item"):
+        return None
+    if mode not in (None, "storage"):
+        return None
+    return resources
 
 
 async def _async_register_lovelace_resource(hass: HomeAssistant, url: str) -> None:
-    """Add the strategy module to the Lovelace resource collection (storage mode),
-    idempotently keeping the version query current."""
-    lovelace = hass.data.get("lovelace")
-    if lovelace is None or getattr(lovelace, "resource_mode", None) != "storage":
-        # No Lovelace yet, or YAML-mode resources (user-managed) -> add_extra_js_url only.
+    """Add/refresh the strategy module in the Lovelace resource collection (storage mode).
+
+    Reconciles any stale or hand-added entry (stray whitespace, old `?v=`, duplicates) so
+    exactly one entry points at the current `?v=` URL — see `resource_plan.plan_resource_ops`.
+    """
+    resources = _storage_resource_collection(hass)
+    if resources is None:
         return
-    resources = lovelace.resources
-    if not getattr(resources, "loaded", True):
+    if hasattr(resources, "async_load") and not getattr(resources, "loaded", False):
         await resources.async_load()
         resources.loaded = True
 
-    base = url.split("?")[0]
-    for item in resources.async_items():
-        if item.get("url", "").split("?")[0] == base:
-            if item.get("url") != url:  # keep the ?v= cache-bust current across updates
-                await resources.async_update_item(item["id"], {"url": url})
-            return
-    await resources.async_create_item({"res_type": "module", "url": url})
-    _LOGGER.debug("Registered OSELIA dashboard resource %s", url)
+    plan = plan_resource_ops(list(resources.async_items()), url)
+    if plan["create"]:
+        await resources.async_create_item({"res_type": "module", "url": plan["create"]})
+        _LOGGER.debug("Registered OSELIA dashboard resource %s", url)
+    if plan["update"]:
+        item_id, new_url = plan["update"]
+        await resources.async_update_item(item_id, {"url": new_url})
+        _LOGGER.debug("Updated OSELIA dashboard resource to %s", new_url)
+    for item_id in plan["delete"]:
+        await resources.async_delete_item(item_id)
+        _LOGGER.debug("Removed duplicate OSELIA dashboard resource %s", item_id)

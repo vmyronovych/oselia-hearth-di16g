@@ -14,11 +14,15 @@ from __future__ import annotations
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from . import dashboard
 from .const import DOMAIN, PINS_PER_CHIP
+
+# hass.data[DOMAIN] key where bindings_ws stashes the BindingStore.
+_BINDING_STORE_KEY = "binding_store"
 
 # hass.data[DOMAIN] key for the logo data URI, read once off-loop at setup.
 _LOGO_KEY = "dashboard_logo"
@@ -126,6 +130,82 @@ def ws_dashboard_config(hass, connection, msg):
     connection.send_result(msg["id"], config)
 
 
+# --- resident dashboard (HH#20): bound lights/covers grouped by HA Area --------------
+@callback
+def _entity_area_id(ent_reg, dev_reg, entity_id: str) -> str | None:
+    """The Area an entity belongs to: its own assignment, else its device's."""
+    ent = ent_reg.async_get(entity_id)
+    if ent is None:
+        return None
+    if ent.area_id:
+        return ent.area_id
+    if ent.device_id:
+        device = dev_reg.async_get(ent.device_id)
+        if device and device.area_id:
+            return device.area_id
+    return None
+
+
+@callback
+def _resident_area_specs(hass: HomeAssistant) -> list[dashboard.AreaSpec]:
+    """Group every bound light/cover that currently has state into per-Area specs.
+
+    Targets come from the bindings store (the config layer's source of truth); each is
+    placed by its HA Area (entity assignment, else its device's). Unbound-but-existing
+    entities are intentionally excluded -- the resident view mirrors what's been wired up,
+    not every relay on the bus.
+    """
+    store = hass.data.get(DOMAIN, {}).get(_BINDING_STORE_KEY)
+    if store is None:
+        return []
+    ent_reg = er.async_get(hass)
+    dev_reg = dr.async_get(hass)
+    area_reg = ar.async_get(hass)
+
+    buckets: dict[str | None, dict[str, list[str]]] = {}
+    for binding in store.list():
+        target = binding.get("target_entity")
+        if not target:
+            continue
+        # Keep a target that's a real entity, but judge by the *registry* (persisted, ready
+        # at boot) not live state: on a cold start the relay/cover entities haven't loaded
+        # their state yet, and filtering on state would blank the whole dashboard. Only a
+        # binding whose target is neither registered nor present is treated as stale.
+        if ent_reg.async_get(target) is None and hass.states.get(target) is None:
+            continue
+        area_id = _entity_area_id(ent_reg, dev_reg, target)
+        bucket = buckets.setdefault(area_id, {"lights": [], "covers": []})
+        key = "covers" if target.startswith("cover.") else "lights"
+        if target not in bucket[key]:
+            bucket[key].append(target)
+
+    specs = []
+    for area_id, bucket in buckets.items():
+        area = area_reg.async_get_area(area_id) if area_id else None
+        name = area.name if area else dashboard._UNASSIGNED
+        specs.append(dashboard.AreaSpec(
+            name=name, lights=sorted(bucket["lights"]), covers=sorted(bucket["covers"])
+        ))
+    # Real rooms first (alphabetical), the catch-all "Unassigned" bucket last.
+    specs.sort(key=lambda a: (a.name == dashboard._UNASSIGNED, a.name.lower()))
+    return specs
+
+
+@websocket_api.websocket_command({vol.Required("type"): "oselia/dashboard/resident"})
+@websocket_api.async_response
+async def ws_resident_config(hass, connection, msg):
+    # Ensure the bindings store is loaded before we read it: on a cold start the resident
+    # dashboard can be requested before anything else has touched the (lazy) store, and an
+    # unloaded store lists empty -> a spurious "no rooms yet" placeholder.
+    store = hass.data.get(DOMAIN, {}).get(_BINDING_STORE_KEY)
+    if store is not None:
+        await store.async_load()
+    specs = _resident_area_specs(hass)
+    logo_uri = hass.data.get(DOMAIN, {}).get(_LOGO_KEY)
+    config = dashboard.build_resident_dashboard(specs, logo_uri)
+    connection.send_result(msg["id"], config)
+
+
 async def async_register(hass: HomeAssistant) -> None:
     # Read + base64-encode the logo once, off the event loop, so the per-request
     # callback never does blocking file I/O.
@@ -133,3 +213,4 @@ async def async_register(hass: HomeAssistant) -> None:
         dashboard.logo_data_uri
     )
     websocket_api.async_register_command(hass, ws_dashboard_config)
+    websocket_api.async_register_command(hass, ws_resident_config)

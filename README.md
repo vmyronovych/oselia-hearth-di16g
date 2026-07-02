@@ -72,10 +72,23 @@ add the integration as above.
 
 ## Dashboard
 
-The integration ships a **built-in Lovelace dashboard** for your gateways. It's a *dynamic
-strategy*: it regenerates from the live devices every time it loads, so it always reflects
-the current units and their board counts — nothing to keep in sync, nothing to paste again
-when you add a board or a second gateway.
+The integration ships **two built-in Lovelace dashboards**, both *dynamic strategies* that
+regenerate from live devices/config every time they load — nothing to keep in sync:
+
+| Strategy | Audience | Shows |
+| --- | --- | --- |
+| `custom:oselia` | Installer | Diagnostics — health, firmware, counters, activity logbook (below). |
+| `custom:oselia-resident` | Resident | Per-room lights & roller shutters, grouped by HA **Area**, built from your [bindings](#config-panel--buttons--lights--shutters). |
+
+The **resident** dashboard is the daily-use answer to "a momentary wall button can't show
+state": it renders the *authoritative* relay/cover state as toggles and native cover cards
+(up / stop / down + position slider), one section per Area (bound entities with no Area land
+under *Unassigned*). It fills in as you add bindings — add it the same way as below, but with
+`type: custom:oselia-resident`.
+
+### Installer diagnostics dashboard
+
+The installer dashboard is the diagnostics surface for your gateways.
 
 **Add it once (≈4 clicks):**
 

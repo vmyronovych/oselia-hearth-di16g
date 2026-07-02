@@ -250,3 +250,78 @@ def build_dashboard(specs, logo_uri=None):
     views = [build_overview_view(specs, logo_uri)]
     views += [build_view(gw) for gw in specs]
     return {"title": TITLE, "views": views}
+
+
+# --- resident-facing dashboard (HH#20): per-Area lights + covers ---------------------
+# Separate audience from the diagnostics dashboard above: this is the daily-use surface a
+# resident opens, and the answer to "a momentary wall button can't show state" -- the
+# dashboard shows the *authoritative* relay/cover state. Built from bindings grouped by
+# HA Area (see websocket._resident_area_specs), so it regenerates from live config with
+# nothing to hand-maintain.
+RESIDENT_TITLE = "Home"
+
+# Sort so a real room always precedes the catch-all bucket, then alphabetical.
+_UNASSIGNED = "Unassigned"
+
+
+@dataclass
+class AreaSpec:
+    """One room's resident-facing entities. `lights` are relay `switch` entity ids;
+    `covers` are `cover` entity ids. Either list may be empty."""
+
+    name: str
+    lights: list[str] = field(default_factory=list)
+    covers: list[str] = field(default_factory=list)
+
+    @property
+    def is_empty(self) -> bool:
+        return not self.lights and not self.covers
+
+
+def _cover_tile(entity):
+    # Native cover controls on a tile: open/stop/close buttons + a position slider.
+    return {
+        "type": "tile",
+        "entity": entity,
+        "features": [
+            {"type": "cover-open-close"},
+            {"type": "cover-position"},
+        ],
+    }
+
+
+def _area_section(area: AreaSpec):
+    """A heading for the room, then a tile per light and a cover tile per shutter."""
+    cards = [_heading(area.name, "mdi:home-outline")]
+    cards += [_tile(e) for e in area.lights]
+    cards += [_cover_tile(e) for e in area.covers]
+    return {"type": "grid", "cards": cards}
+
+
+def _resident_placeholder_view():
+    return {"type": "sections", "title": RESIDENT_TITLE, "path": "home",
+            "icon": "mdi:sofa", "sections": [{"type": "grid", "cards": [
+                {"type": "markdown", "content":
+                 ("## No rooms set up yet\n\n"
+                  "This view fills in automatically from your **bindings**. Open "
+                  "**OSELIA Config** in the sidebar, bind some wall-switch inputs to "
+                  "lights and roller shutters, and assign those to Areas — they'll appear "
+                  "here grouped by room.")}]}]}
+
+
+def build_resident_dashboard(areas, logo_uri=None):
+    """Resident dashboard config `{title, views}`: one 'Home' view, a section per Area.
+
+    Areas arrive pre-resolved and pre-sorted (see websocket). Empty areas are dropped; if
+    nothing is bound at all, a friendly placeholder points at the config panel.
+    """
+    areas = [a for a in areas if not a.is_empty]
+    if not areas:
+        return {"title": RESIDENT_TITLE, "views": [_resident_placeholder_view()]}
+    sections = []
+    if logo_uri:
+        sections.append({"type": "grid", "cards": [_logo_card(logo_uri)]})
+    sections += [_area_section(a) for a in areas]
+    return {"title": RESIDENT_TITLE, "views": [{
+        "type": "sections", "title": RESIDENT_TITLE, "path": "home", "icon": "mdi:sofa",
+        "max_columns": _MAX_COLUMNS, "sections": sections}]}

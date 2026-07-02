@@ -158,3 +158,61 @@ def generate_automation(binding: dict) -> dict:
         "alias": _alias(binding),
         "use_blueprint": {"path": spec["blueprint"], "input": inputs},
     }
+
+
+def _config_matches(present: dict | None, desired: dict) -> bool:
+    """Does an on-disk automation still match what we'd generate for its binding?
+
+    We compare only the `use_blueprint` block (path + inputs), not the alias: renaming an
+    automation is harmless, but any change to the blueprint or its inputs -- or a HA "Take
+    control" that expands the blueprint away entirely (no `use_blueprint` key) -- means the
+    user has taken ownership and we must never silently regenerate over it.
+    """
+    if not present:
+        return False
+    return present.get("use_blueprint") == desired.get("use_blueprint")
+
+
+def reconcile(bindings: list[dict], present: list[dict]) -> dict:
+    """Diff desired (bindings) against present (`oselia_bind_*` automations on disk).
+
+    `present` is `[{"id": <automation id>, "config": <full config or None>}]`, gathered by
+    the panel from HA's automation config API. Returns the automation ids sorted into:
+
+      * ``ok``         -- present and still matches its binding
+      * ``missing``    -- a binding exists but its automation was never written / was deleted
+      * ``customized`` -- present but edited (or "Take control"): keep, never auto-overwrite
+      * ``orphans``    -- an `oselia_bind_*` automation whose binding is gone
+      * ``invalid``    -- binding ids whose binding can't generate (bad target/gesture)
+
+    Pure and HA-free so the whole mirror is unit-testable; the panel renders the result and
+    offers the per-item actions (regenerate / remove).
+    """
+    present_by_id = {a["id"]: a.get("config") for a in present if a.get("id")}
+    desired: dict[str, dict] = {}
+    invalid: list[str] = []
+    for binding in bindings:
+        try:
+            cfg = generate_automation(binding)
+        except ValueError:
+            invalid.append(binding.get("id"))
+            continue
+        desired[cfg["id"]] = cfg
+
+    ok, missing, customized = [], [], []
+    for auto_id, cfg in desired.items():
+        if auto_id not in present_by_id:
+            missing.append(auto_id)
+        elif _config_matches(present_by_id[auto_id], cfg):
+            ok.append(auto_id)
+        else:
+            customized.append(auto_id)
+    orphans = [aid for aid in present_by_id if aid not in desired]
+
+    return {
+        "ok": sorted(ok),
+        "missing": sorted(missing),
+        "customized": sorted(customized),
+        "orphans": sorted(orphans),
+        "invalid": sorted(i for i in invalid if i),
+    }

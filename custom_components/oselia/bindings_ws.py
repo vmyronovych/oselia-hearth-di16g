@@ -18,7 +18,7 @@ from homeassistant.core import HomeAssistant
 
 from .bindings import BindingStore
 from .const import DOMAIN, GESTURES
-from .generate import automation_id, generate_automation
+from .generate import automation_id, generate_automation, reconcile
 
 _STORE_KEY = "binding_store"
 
@@ -98,8 +98,27 @@ async def ws_delete(hass, connection, msg):
     )
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "oselia/bindings/status",
+        # The panel gathers the current oselia_bind_* automations from HA's config API and
+        # passes them here so the diff (source of truth for "customized") stays server-side.
+        vol.Required("present"): [
+            {vol.Required("id"): str, vol.Optional("config"): vol.Any(dict, None)}
+        ],
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_status(hass, connection, msg):
+    store = _store(hass)
+    await store.async_load()
+    connection.send_result(msg["id"], reconcile(store.list(), msg["present"]))
+
+
 async def async_register(hass: HomeAssistant) -> None:
     hass.data.setdefault(DOMAIN, {})[_STORE_KEY] = BindingStore(hass)
     websocket_api.async_register_command(hass, ws_list)
     websocket_api.async_register_command(hass, ws_save)
     websocket_api.async_register_command(hass, ws_delete)
+    websocket_api.async_register_command(hass, ws_status)

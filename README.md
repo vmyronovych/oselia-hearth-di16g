@@ -80,11 +80,8 @@ regenerate from live devices/config every time they load — nothing to keep in 
 | `custom:oselia` | Installer | Diagnostics — health, firmware, counters, activity logbook (below). |
 | `custom:oselia-resident` | Resident | Per-room lights & roller shutters, grouped by HA **Area**, built from your [bindings](#config-panel--buttons--lights--shutters). |
 
-The **resident** dashboard is the daily-use answer to "a momentary wall button can't show
-state": it renders the *authoritative* relay/cover state as toggles and native cover cards
-(up / stop / down + position slider), one section per Area (bound entities with no Area land
-under *Unassigned*). It fills in as you add bindings — add it the same way as below, but with
-`type: custom:oselia-resident`.
+Both dashboards are generated server-side by the integration (the strategies' JS is
+shipped and loaded by the integration itself — no HACS frontend resource to add by hand).
 
 ### Installer diagnostics dashboard
 
@@ -130,9 +127,17 @@ The installer dashboard is the diagnostics surface for your gateways.
 - It deliberately does **not** list every individual input as a tile — the inputs are for
   automations (Device → Trigger); their *activity* lives in the logbook.
 
-The dashboard is generated server-side by the integration (a `custom:oselia` strategy
-whose JS is shipped and loaded by the integration itself — no HACS frontend resource to add
-by hand).
+### Resident dashboard
+
+The resident dashboard is the daily-use answer to "a momentary wall button can't show
+state": it renders the *authoritative* relay/cover state as toggles and native cover cards
+(up / stop / down + position slider), one section per Area (bound entities with no Area land
+under *Unassigned*). It fills in as you add
+[bindings](#config-panel--buttons--lights--shutters).
+
+**Add it:** same steps as above, but use `type: custom:oselia-resident` in step 3.
+
+> The troubleshooting notes above apply here too (both strategies ship in the same JS file).
 
 ## Config panel — buttons → lights & shutters
 
